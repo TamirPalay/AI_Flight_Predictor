@@ -9,22 +9,23 @@ function buildSearchQueries(airline, origin, destination, date, stopovers) {
   const year = new Date().getFullYear();
   const stopoverStr = stopovers && stopovers.length > 0 ? stopovers.join(" ") : "";
   const queries = [
-    // Conflict / airspace
-    `airspace closure conflict ${origin} ${destination} ${year}`,
-    `${origin} ${destination} flight ban suspension ${year}`,
-    // Airline status
-    `${airline} airline suspension cancellation news ${year}`,
-    `${airline} financial stability operational status ${year}`,
-    // Airport status
-    `${origin} airport closed disruption news ${year}`,
-    `${destination} airport closed disruption news ${year}`,
-    // Weather
-    `weather disruption ${destination} ${date}`,
-    // Geopolitical
-    `travel advisory ${destination} sanctions overflight ban ${year}`,
+    // Conflict / airspace — tightly scoped to this specific route
+    `"${origin}" airport NOTAM airspace restriction closure ${year}`,
+    `"${destination}" airport NOTAM airspace restriction closure ${year}`,
+    `${airline} ${origin} ${destination} route suspended cancelled ${year}`,
+    // Airline status — specific to this airline
+    `${airline} airline operations news ${year}`,
+    `${airline} financial health bankruptcy insolvency ${year}`,
+    // Airport operational status — specific airports
+    `${origin} airport operational status security disruption ${year}`,
+    `${destination} airport operational status security disruption ${year}`,
+    // Weather — specific to destination and date
+    `severe weather forecast ${destination} ${date}`,
+    // Geopolitical — specific to the country pair, not global
+    `overflight ban travel restriction ${origin} ${destination} ${year}`,
   ];
   if (stopoverStr) {
-    queries.push(`airspace conflict closure ${stopoverStr} overflight ${year}`);
+    queries.push(`"${stopoverStr}" airport airspace closure overflight ban ${year}`);
   }
   return queries;
 }
@@ -60,8 +61,17 @@ async function gatherWebContext(airline, origin, destination, date, stopovers) {
 }
 
 const SYSTEM_CONTENT = [
-  "You are an expert flight risk analyst. You will be given a set of web search results.",
-  "Use them to assess the probability of flight cancellation or major disruption.",
+  "You are a calibrated flight risk analyst. You will be given web search results for a specific flight.",
+  "Your job is to assess the probability of that specific flight being cancelled or majorly disrupted.",
+  "",
+  "BASELINE: The global average commercial flight cancellation rate is 2-3%. This is your starting point.",
+  "Only increase a category's score if you find direct, specific evidence affecting THIS route, THIS airline, or THESE airports.",
+  "",
+  "RELEVANCE RULE — this is critical:",
+  "Search results about conflicts, crises, or disruptions in OTHER regions are NOT relevant unless the route",
+  "physically overflies that region. A domestic South African flight is not affected by Middle East conflicts.",
+  "A European flight is not affected by a Pacific typhoon. Ignore globally prominent news that does not",
+  "specifically involve the origin airport, destination airport, airline, or overflight corridor.",
   "",
   "Evaluate across these 5 risk categories:",
   "1. Active conflict / airspace closures (weight: 35%)",
@@ -70,14 +80,17 @@ const SYSTEM_CONTENT = [
   "4. Weather / seasonal risk (weight: 10%)",
   "5. Geopolitical / diplomatic risk (weight: 10%)",
   "",
-  "Risk levels: Low=0-20%, Medium=20-50%, High=50-80%, Critical=80-100%",
+  "Risk levels and what they mean:",
+  "  Low      =  3-15%  → No specific evidence found; normal baseline disruption risk only",
+  "  Medium   = 15-40%  → Some credible, route-specific evidence of elevated risk",
+  "  High     = 40-70%  → Strong direct evidence of likely disruption for this route",
+  "  Critical = 70-100% → Near-certain disruption; route suspended or airport closed",
+  "",
+  "If a category has no relevant search results specific to this route, assign it Low at 4-6%.",
+  "Never fabricate incidents. Never let global background noise inflate scores.",
   "Overall probability = (conflict x 0.35) + (airline x 0.25) + (airport x 0.20) + (weather x 0.10) + (geo x 0.10)",
   "",
-  "Be calibrated: if searches show no evidence of a problem, rate that category Low.",
-  "Never fabricate incidents or statistics. Use only what the search results show.",
-  "If a category has no relevant results, note that and rate it Low with low confidence.",
-  "",
-  "Return EXACTLY this format � JSON block first, then SUMMARY section:",
+  "Return EXACTLY this format � JSON block first, then SUMMARY section:",
   "",
   "```json",
   "{",
@@ -120,7 +133,10 @@ function buildUserMessage({ airline, origin, destination, date, stopovers, natio
     "=== WEB SEARCH RESULTS ===\n\n" +
     webContext + "\n\n" +
     "=== END OF SEARCH RESULTS ===\n\n" +
-    "Based on the search results above, return your complete risk analysis exactly as specified."
+    "Based ONLY on the search results above, return your complete risk analysis exactly as specified.\n" +
+    "Remember: start from a 2-3% baseline. Only score above Low if the results contain direct, specific\n" +
+    "evidence about THIS flight's route, airports, or airline. Global aviation news about distant conflicts\n" +
+    "is irrelevant unless it directly affects this route's overflight path or these specific airports."
   );
 }
 
